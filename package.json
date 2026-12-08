@@ -1,0 +1,34 @@
+{
+  "name": "one-shot-ts-prompt-formula",
+  "version": "1.0.0",
+  "description": "A small program that writes out a reusable prompt formula for shipping a clean, zero-bug TypeScript app in one shot.",
+  "main": "index.js",
+  "directories": {
+    "test": "tests"
+  },
+  "scripts": {
+    "start": "node dist/src/cli.js",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint src tests main.ts --max-warnings=0",
+    "test": "npm run build && node --test dist/tests/render.test.js dist/tests/cli.test.js",
+    "audit": "node scripts/escape-hatch-audit.mjs",
+    "check": "npm run typecheck && npm run lint && npm run build && npm test"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "eslint": "^9.39.5",
+    "typescript": "5.9",
+    "typescript-eslint": "^8.74.0"
+  },
+  "bin": {
+    "ts-prompt-formula": "dist/src/cli.js"
+  }
+}

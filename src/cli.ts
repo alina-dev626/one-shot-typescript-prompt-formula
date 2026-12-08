@@ -7,50 +7,33 @@ import {
   parseVariant,
   renderFormula,
 } from "./domain/render.js";
-import type { FormulaParams } from "./domain/types.js";
+import type { FormulaParams, RenderOptions } from "./domain/types.js";
 
-const USAGE_LINES: readonly string[] = [
-  "Usage: ts-prompt-formula [options]",
-  "",
-  "Prints a reusable prompt formula for shipping a clean, zero-bug TypeScript app in one shot.",
-  "",
-  "Options:",
-  "  --variant <full|compact|entry>         Formula variant (default: full)",
-  "  --preset <generic|cli|api|web|library>  Project preset (default: generic)",
-  "  --mode <template|filled>               Keep {{PLACEHOLDER}} tokens or fill them (default: template)",
-  "  --goal <text>                          Override APP_GOAL",
-  "  --runtime <text>                       Override TARGET_RUNTIME",
-  "  --pkg <npm|pnpm|yarn>                  Override PACKAGE_MANAGER",
-  "  --test-runner <node:test|vitest>       Override TEST_RUNNER",
-  "  --extra <text>                         Override EXTRA_CONSTRAINTS",
-  "  --format <text|markdown|json>          Output format (default: text)",
-  "  --list-presets                         List presets and exit",
-  "  --help, -h                             Show this help and exit",
-  "",
-  "Examples:",
-  "  ts-prompt-formula",
-  "  ts-prompt-formula --preset cli --mode filled",
-  "  ts-prompt-formula --variant compact",
-];
+type MutableFormulaParams = {
+  -readonly [K in keyof FormulaParams]: FormulaParams[K];
+};
 
-const USAGE = USAGE_LINES.join("\n");
+const USAGE = `Usage: ts-prompt-formula [options]
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "Unknown argument error";
-}
+Prints a reusable prompt formula for shipping a clean, zero-bug TypeScript app in one shot.
 
-function printError(message: string): void {
-  process.stderr.write(`Error: ${message}\n\n${USAGE}\n`);
-}
+Options:
+  --variant <full|compact|entry>         Formula variant (default: full)
+  --preset <generic|cli|api|web|library>  Project preset (default: generic)
+  --mode <template|filled>               Keep {{PLACEHOLDER}} tokens or fill them (default: template)
+  --goal <text>                          Override APP_GOAL
+  --runtime <text>                       Override TARGET_RUNTIME
+  --pkg <npm|pnpm|yarn>                  Override PACKAGE_MANAGER
+  --test-runner <node:test|vitest>       Override TEST_RUNNER
+  --extra <text>                         Override EXTRA_CONSTRAINTS
+  --format <text|markdown|json>          Output format (default: text)
+  --list-presets                         List presets and exit
+  --help, -h                             Show this help and exit
 
-function listPresets(): string {
-  const lines: string[] = ["Presets:"];
-  for (const id of PRESET_IDS) {
-    const preset = PRESETS[id];
-    lines.push(`  ${preset.id} - ${preset.label}: ${preset.description}`);
-  }
-  return lines.join("\n");
-}
+Examples:
+  ts-prompt-formula
+  ts-prompt-formula --preset cli --mode filled
+  ts-prompt-formula --variant compact`;
 
 function parseCliArgs(argv: readonly string[]) {
   return parseArgs({
@@ -69,71 +52,102 @@ function parseCliArgs(argv: readonly string[]) {
       help: { type: "boolean", short: "h" },
     },
     allowPositionals: false,
-  });
-}
-
-type MutableOverrides = { -readonly [K in keyof FormulaParams]?: FormulaParams[K] };
-
-function setOverride(
-  overrides: MutableOverrides,
-  key: keyof FormulaParams,
-  value: string | undefined,
-): void {
-  if (value === undefined) {
-    return;
-  }
-  overrides[key] = value;
+  }).values;
 }
 
 function main(argv: readonly string[]): number {
-  let parsed: ReturnType<typeof parseCliArgs>;
+  let values: ReturnType<typeof parseCliArgs>;
   try {
-    parsed = parseCliArgs(argv);
+    values = parseCliArgs(argv);
   } catch (error) {
-    printError(errorMessage(error));
+    const reason =
+      error instanceof Error ? error.message : "Unknown argument error";
+    process.stderr.write(`Error: ${reason}\n\n${USAGE}\n`);
     return 1;
   }
-  const values = parsed.values;
+
   if (values.help === true) {
     process.stdout.write(`${USAGE}\n`);
     return 0;
   }
+
   if (values["list-presets"] === true) {
-    process.stdout.write(`${listPresets()}\n`);
+    process.stdout.write("Presets:\n");
+    for (const id of PRESET_IDS) {
+      const preset = PRESETS[id];
+      process.stdout.write(
+        `  ${preset.id} - ${preset.label}: ${preset.description}\n`,
+      );
+    }
     return 0;
   }
-  const variant = parseVariant(values.variant ?? "full");
+
+  const variantInput = values.variant ?? "full";
+  const variant = parseVariant(variantInput);
   if (variant === null) {
-    printError(`Unknown variant: ${values.variant ?? "full"}. Expected full, compact, or entry.`);
+    process.stderr.write(
+      `Error: Unknown variant: ${variantInput}. Expected full, compact, or entry.\n`,
+    );
     return 1;
   }
-  const preset = parsePresetId(values.preset ?? "generic");
+
+  const presetInput = values.preset ?? "generic";
+  const preset = parsePresetId(presetInput);
   if (preset === null) {
-    printError(`Unknown preset: ${values.preset ?? "generic"}. Expected generic, cli, api, web, or library.`);
+    process.stderr.write(
+      `Error: Unknown preset: ${presetInput}. Expected generic, cli, api, web, or library.\n`,
+    );
     return 1;
   }
-  const mode = parseRenderMode(values.mode ?? "template");
+
+  const modeInput = values.mode ?? "template";
+  const mode = parseRenderMode(modeInput);
   if (mode === null) {
-    printError(`Unknown mode: ${values.mode ?? "template"}. Expected template or filled.`);
+    process.stderr.write(
+      `Error: Unknown mode: ${modeInput}. Expected template or filled.\n`,
+    );
     return 1;
   }
-  const format = parseOutputFormat(values.format ?? "text");
+
+  const formatInput = values.format ?? "text";
+  const format = parseOutputFormat(formatInput);
   if (format === null) {
-    printError(`Unknown format: ${values.format ?? "text"}. Expected text, markdown, or json.`);
+    process.stderr.write(
+      `Error: Unknown format: ${formatInput}. Expected text, markdown, or json.\n`,
+    );
     return 1;
   }
-  const overrides: MutableOverrides = {};
-  setOverride(overrides, "appGoal", values.goal);
-  setOverride(overrides, "targetRuntime", values.runtime);
-  setOverride(overrides, "packageManager", values.pkg);
-  setOverride(overrides, "testRunner", values["test-runner"]);
-  setOverride(overrides, "extraConstraints", values.extra);
-  const result = renderFormula({ variant, preset, mode, format, overrides });
+
+  const overrides: Partial<MutableFormulaParams> = {};
+  if (typeof values.goal === "string") {
+    overrides.appGoal = values.goal;
+  }
+  if (typeof values.runtime === "string") {
+    overrides.targetRuntime = values.runtime;
+  }
+  if (typeof values.pkg === "string") {
+    overrides.packageManager = values.pkg;
+  }
+  if (typeof values["test-runner"] === "string") {
+    overrides.testRunner = values["test-runner"];
+  }
+  if (typeof values.extra === "string") {
+    overrides.extraConstraints = values.extra;
+  }
+
+  const options: RenderOptions = {
+    variant,
+    preset,
+    mode,
+    format,
+    overrides,
+  };
+  const result = renderFormula(options);
   if (result.ok) {
     process.stdout.write(`${result.value}\n`);
     return 0;
   }
-  printError(result.error.message);
+  process.stderr.write(`Error: ${result.error.message}\n`);
   return 1;
 }
 

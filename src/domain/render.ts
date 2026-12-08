@@ -1,5 +1,5 @@
-import { PRESETS } from "./presets.js";
 import { COMPACT_TEMPLATE, ENTRY_TEMPLATE, FULL_TEMPLATE } from "./templates.js";
+import { PRESETS } from "./presets.js";
 import type {
   CliError,
   FormulaParams,
@@ -20,8 +20,6 @@ export const PLACEHOLDER_KEYS: readonly string[] = [
   "TEST_RUNNER",
   "EXTRA_CONSTRAINTS",
 ];
-
-const PLACEHOLDER_PATTERN = /\{\{([A-Z_]+)\}\}/g;
 
 export function parseVariant(value: string): Variant | null {
   if (value === "full" || value === "compact" || value === "entry") {
@@ -71,23 +69,6 @@ export function parseTestRunner(value: string): string | null {
   return null;
 }
 
-function assertNever(value: never): never {
-  throw new Error(`Unexpected value: ${String(value)}`);
-}
-
-function templateLines(variant: Variant): readonly string[] {
-  switch (variant) {
-    case "full":
-      return FULL_TEMPLATE;
-    case "compact":
-      return COMPACT_TEMPLATE;
-    case "entry":
-      return ENTRY_TEMPLATE;
-    default:
-      return assertNever(variant);
-  }
-}
-
 export function resolveParams(
   preset: PresetId,
   overrides: Readonly<Partial<FormulaParams>>,
@@ -103,8 +84,33 @@ export function resolveParams(
   };
 }
 
-function substitute(text: string, params: FormulaParams): string {
-  const values: Readonly<Record<string, string>> = {
+function assertNever(value: never): never {
+  throw new Error(`Unexpected value: ${String(value)}`);
+}
+
+function ok(value: string): Result<string, CliError> {
+  return { ok: true, value };
+}
+
+function fail(message: string): Result<string, CliError> {
+  return { ok: false, error: { code: "invalid-argument", message } };
+}
+
+function templateLines(variant: Variant): readonly string[] {
+  switch (variant) {
+    case "full":
+      return FULL_TEMPLATE;
+    case "compact":
+      return COMPACT_TEMPLATE;
+    case "entry":
+      return ENTRY_TEMPLATE;
+    default:
+      return assertNever(variant);
+  }
+}
+
+function paramRecord(params: FormulaParams): Readonly<Record<string, string>> {
+  return {
     APP_GOAL: params.appGoal,
     PROJECT_KIND: params.projectKind,
     TARGET_RUNTIME: params.targetRuntime,
@@ -112,85 +118,89 @@ function substitute(text: string, params: FormulaParams): string {
     TEST_RUNNER: params.testRunner,
     EXTRA_CONSTRAINTS: params.extraConstraints,
   };
-  return text.replace(PLACEHOLDER_PATTERN, (match: string, key: string): string => {
-    const value = values[key];
-    return value === undefined ? match : value;
+}
+
+function substitute(text: string, params: FormulaParams): string {
+  const values = paramRecord(params);
+  return text.replace(/\{\{([A-Z_]+)\}\}/g, (match: string, ...args: unknown[]): string => {
+    const key = args[0];
+    if (typeof key !== "string") {
+      return match;
+    }
+    return values[key] ?? match;
   });
 }
 
 function parameterTable(params: FormulaParams): string {
-  return [
-    "",
-    "---",
-    "Parameters (defaults; override with --goal, --runtime, --pkg, --test-runner, --extra):",
-    `- APP_GOAL: ${params.appGoal}`,
-    `- PROJECT_KIND: ${params.projectKind}`,
-    `- TARGET_RUNTIME: ${params.targetRuntime}`,
-    `- PACKAGE_MANAGER: ${params.packageManager}`,
-    `- TEST_RUNNER: ${params.testRunner}`,
-    `- EXTRA_CONSTRAINTS: ${params.extraConstraints}`,
-  ].join("\n");
-}
-
-function invalid(message: string): Result<string, CliError> {
-  return { ok: false, error: { code: "invalid-argument", message } };
+  const rows: readonly (readonly [string, string])[] = [
+    ["APP_GOAL", params.appGoal],
+    ["PROJECT_KIND", params.projectKind],
+    ["TARGET_RUNTIME", params.targetRuntime],
+    ["PACKAGE_MANAGER", params.packageManager],
+    ["TEST_RUNNER", params.testRunner],
+    ["EXTRA_CONSTRAINTS", params.extraConstraints],
+  ];
+  return rows.map(([key, value]) => `- ${key}: ${value}`).join("\n");
 }
 
 export function renderFormula(options: RenderOptions): Result<string, CliError> {
   const variant = parseVariant(options.variant);
   if (variant === null) {
-    return invalid(`Unknown variant: ${options.variant}. Expected full, compact, or entry.`);
+    return fail(`Unknown variant: ${options.variant}. Expected full, compact, or entry.`);
   }
   const preset = parsePresetId(options.preset);
   if (preset === null) {
-    return invalid(`Unknown preset: ${options.preset}. Expected generic, cli, api, web, or library.`);
+    return fail(`Unknown preset: ${options.preset}. Expected generic, cli, api, web, or library.`);
   }
   const mode = parseRenderMode(options.mode);
   if (mode === null) {
-    return invalid(`Unknown mode: ${options.mode}. Expected template or filled.`);
+    return fail(`Unknown mode: ${options.mode}. Expected template or filled.`);
   }
   const format = parseOutputFormat(options.format);
   if (format === null) {
-    return invalid(`Unknown format: ${options.format}. Expected text, markdown, or json.`);
+    return fail(`Unknown format: ${options.format}. Expected text, markdown, or json.`);
   }
-  const overrideEntries: readonly (readonly [
-    string,
-    string | undefined,
-    ((candidate: string) => string | null) | null,
-    string,
-  ])[] = [
-    ["appGoal", options.overrides.appGoal, null, ""],
-    ["projectKind", options.overrides.projectKind, null, ""],
-    ["targetRuntime", options.overrides.targetRuntime, null, ""],
-    ["packageManager", options.overrides.packageManager, parsePackageManager, "npm, pnpm, or yarn"],
-    ["testRunner", options.overrides.testRunner, parseTestRunner, "node:test or vitest"],
-    ["extraConstraints", options.overrides.extraConstraints, null, ""],
+
+  const overrides = options.overrides;
+  const overrideEntries: readonly (readonly [keyof FormulaParams, string])[] = [
+    ["appGoal", "appGoal"],
+    ["projectKind", "projectKind"],
+    ["targetRuntime", "targetRuntime"],
+    ["packageManager", "packageManager"],
+    ["testRunner", "testRunner"],
+    ["extraConstraints", "extraConstraints"],
   ];
-  for (const [name, value, parse, expected] of overrideEntries) {
+  for (const [key, name] of overrideEntries) {
+    const value = overrides[key];
     if (value === undefined) {
       continue;
     }
     if (value.trim() === "") {
-      return invalid(`Override ${name} must not be empty.`);
+      return fail(`Override ${name} must not be empty.`);
     }
-    if (parse === null) {
-      continue;
+    if (key === "packageManager" && parsePackageManager(value) === null) {
+      return fail(`Unknown packageManager: ${value}. Expected npm, pnpm, or yarn.`);
     }
-    if (parse(value) === null) {
-      return invalid(`Unknown ${name}: ${value}. Expected ${expected}.`);
+    if (key === "testRunner" && parseTestRunner(value) === null) {
+      return fail(`Unknown testRunner: ${value}. Expected node:test or vitest.`);
     }
   }
 
-  const params = resolveParams(preset, options.overrides);
-  const baseText = templateLines(variant).join("\n");
-  const substituted = mode === "filled" ? substitute(baseText, params) : baseText;
-  if (mode === "filled" && substituted.includes("{{")) {
-    return invalid("Filled output still contains an unreplaced placeholder.");
+  const params = resolveParams(preset, overrides);
+  let formula = templateLines(variant).join("\n");
+  if (mode === "filled") {
+    formula = substitute(formula, params);
+    if (formula.includes("{{")) {
+      return fail("Filled output still contains an unreplaced placeholder.");
+    }
   }
-  const addon = variant === "entry" ? null : PRESETS[preset].addon;
-  const withAddon = addon === null ? substituted : `${substituted}\n\n${addon}`;
-  const appendTable = mode === "template" && (variant === "full" || variant === "compact");
-  const formula = appendTable ? `${withAddon}\n${parameterTable(params)}` : withAddon;
+  const addon = PRESETS[preset].addon;
+  if (variant !== "entry" && addon !== null) {
+    formula += `\n\n${addon}`;
+  }
+  if (mode === "template" && (variant === "full" || variant === "compact")) {
+    formula += `\n\n---\nParameters (defaults; override with --goal, --runtime, --pkg, --test-runner, --extra):\n${parameterTable(params)}`;
+  }
 
   if (format === "json") {
     const payload: RenderedJson = {
@@ -200,13 +210,10 @@ export function renderFormula(options: RenderOptions): Result<string, CliError> 
       placeholders: PLACEHOLDER_KEYS,
       appliedParams: params,
     };
-    return { ok: true, value: JSON.stringify(payload, null, 2) };
+    return ok(JSON.stringify(payload, null, 2));
   }
   if (format === "markdown") {
-    return {
-      ok: true,
-      value: `# One-Shot TypeScript Prompt Formula\n\n\`\`\`text\n${formula}\n\`\`\`\n`,
-    };
+    return ok(`# One-Shot TypeScript Prompt Formula\n\n\`\`\`text\n${formula}\n\`\`\`\n`);
   }
-  return { ok: true, value: formula };
+  return ok(formula);
 }

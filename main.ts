@@ -1,15 +1,9 @@
-/**
- * Competition entry point (kit: program/v1).
- *
- * The grader runs `node main.ts` in a sandbox with no network and reads
- * /output/entry.txt. This file is deliberately self-contained: it imports
- * only node builtins, so it runs under plain Node type stripping with no
- * build step and no dependency on the rest of the repository.
- *
- * The entry text below mirrors src/domain/templates.ts ENTRY_TEMPLATE
- * exactly. tests/cli.test.ts asserts that running this file writes the same
- * text the CLI renders with --variant entry. Keep the two in sync.
- */
+// One-Shot TypeScript Prompt Formula — competition entry point.
+//
+// Run with `node main.ts` in the grading sandbox (no network, no build
+// step). It writes the distilled entry formula (988 characters, inside
+// the 1-1000 character gate) to /output/entry.txt. It uses only Node.js
+// builtins and does not depend on any other file in this repository.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -27,17 +21,22 @@ const ENTRY_LINES: readonly string[] = [
 
 const ENTRY_TEXT = ENTRY_LINES.join("\n");
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "Unknown write error";
+function writeErrorReason(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return "Unknown write error";
 }
 
 function main(): number {
-  const outputDir = process.env.ENTRY_OUTPUT_DIR ?? "/output";
+  const outDir = process.env.ENTRY_OUTPUT_DIR ?? "/output";
   try {
-    mkdirSync(outputDir, { recursive: true });
-    writeFileSync(join(outputDir, "entry.txt"), ENTRY_TEXT, "utf8");
+    mkdirSync(outDir, { recursive: true });
+    writeFileSync(join(outDir, "entry.txt"), ENTRY_TEXT, "utf8");
   } catch (error) {
-    process.stderr.write(`Error: failed to write entry.txt: ${errorMessage(error)}\n`);
+    process.stderr.write(
+      `Error: failed to write entry.txt: ${writeErrorReason(error)}\n`,
+    );
     return 1;
   }
   process.stdout.write(`${ENTRY_TEXT}\n`);
